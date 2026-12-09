@@ -2,7 +2,7 @@
 
 Three plotters for common wet-lab data, in one web page: **polysome profiles**, **volcano plots** and **bar
 plots** of replicate measurements such as qPCR or dual-luciferase assays. Load a CSV, adjust the look, and
-export a figure as SVG, PDF or PNG.
+export a figure as SVG, PDF or PNG. No downloads required.
 
 **Use it in your browser:**
 https://animeshdali.github.io/Ribosome-and-RNA-Wet-Lab-Data-Plotting-Tools/polysome-volcano-bar-plotter.html
