@@ -10,9 +10,7 @@ https://animeshdali.github.io/Ribosome-and-RNA-Wet-Lab-Data-Plotting-Tools/polys
 Or download [`polysome-volcano-bar-plotter.html`](polysome-volcano-bar-plotter.html) and open it in any recent
 browser. There is nothing to install.
 
-**Your data stays on your computer.** The page reads your CSV in the browser and sends it nowhere. It needs
-an internet connection only to load its chart libraries (Plotly, Chart.js, PapaParse, jsPDF, svg2pdf.js)
-and fonts.
+**Your data stays on your computer.** The page reads your CSV in the browser and sends it nowhere. 
 
 ## Polysome Profiles
 
