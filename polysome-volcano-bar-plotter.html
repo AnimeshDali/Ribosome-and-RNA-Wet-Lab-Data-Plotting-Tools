@@ -580,8 +580,10 @@
       <div class="vp-section">
         <div class="section-label">Statistics</div>
         <div class="vp-check-row"><label><input type="checkbox" id="qpSig"> Show significance on plot</label></div>
-        <div class="vp-field"><label>Test</label><select id="qpSigTest"><option value="auto">Auto (t-test / ANOVA)</option><option value="ttest">Welch t-test (2 groups)</option><option value="anova">One-way ANOVA</option></select></div>
+        <div class="vp-field"><label>Test</label><select id="qpSigTest"><option value="auto">Auto (t-test / ANOVA)</option><option value="student">Student&#8217;s t-test (equal variance)</option><option value="ttest">Welch&#8217;s t-test (unequal variance)</option><option value="anova">One-way ANOVA</option></select></div>
+        <div class="vp-field"><label>Comparisons</label><select id="qpSigRef"><option value="span">One bracket over the cluster</option><option value="first">Each bar vs the first</option><option value="last">Each bar vs the last</option></select></div>
         <div class="vp-field"><label>Bracket label</label><select id="qpSigLabel"><option value="both">p-value + stars</option><option value="stars">Stars only</option><option value="p">p-value only</option><option value="none">Bracket only</option></select></div>
+        <div class="vp-field"><label>Star thresholds</label><select id="qpSigStars"><option value="4">**** p&lt;0.0001 &middot; *** p&lt;0.001 &middot; ** p&lt;0.01 &middot; * p&lt;0.05</option><option value="3">*** p&lt;0.001 &middot; ** p&lt;0.01 &middot; * p&lt;0.05</option></select></div>
         <div class="vp-field-hint" id="qpSigHelp"></div>
       </div>
 
@@ -1890,6 +1892,17 @@ async function savePDF(gd, name) {
     const df = Math.pow(v1 / n1 + v2 / n2, 2) / (Math.pow(v1 / n1, 2) / (n1 - 1) + Math.pow(v2 / n2, 2) / (n2 - 1));
     return betai(df / 2, 0.5, df / (df + t * t));
   }
+  // Student's unpaired two-tailed t-test. Pools the two variances, so it assumes they are equal.
+  // This is what GraphPad Prism calls an "unpaired t test" and what most wet-lab papers report.
+  function studentP(a, b) {
+    const n1 = a.length, n2 = b.length; if (n1 < 2 || n2 < 2) return NaN;
+    const df = n1 + n2 - 2;
+    const sp2 = ((n1 - 1) * vari(a) + (n2 - 1) * vari(b)) / df;     // pooled variance
+    const se = Math.sqrt(sp2 * (1 / n1 + 1 / n2));
+    if (se === 0) return avg(a) === avg(b) ? 1 : 0;
+    const t = (avg(a) - avg(b)) / se;
+    return betai(df / 2, 0.5, df / (df + t * t));
+  }
   function anovaP(groups) {
     const k = groups.length; let N = 0, grand = 0;
     groups.forEach(g => { N += g.length; g.forEach(v => grand += v); }); grand /= N;
@@ -1900,7 +1913,16 @@ async function savePDF(gd, name) {
     const F = (ssb / df1) / (ssw / df2);
     return betai(df2 / 2, df1 / 2, df2 / (df2 + df1 * F));
   }
-  function stars(p) { if (!(p >= 0)) return 'ns'; if (p < 0.0001) return '****'; if (p < 0.001) return '***'; if (p < 0.01) return '**'; if (p < 0.05) return '*'; return 'ns'; }
+  // Asterisks for a p-value. scheme '3' stops at *** (p<0.001), the convention most papers use;
+  // scheme '4' adds **** at p<0.0001, which is Prism's default.
+  function stars(p, scheme) {
+    if (!(p >= 0)) return 'ns';
+    if (scheme !== '3' && p < 0.0001) return '****';
+    if (p < 0.001) return '***';
+    if (p < 0.01) return '**';
+    if (p < 0.05) return '*';
+    return 'ns';
+  }
 
   // display-name (rename) helpers ------------------------------------------
   function disp(dim, val) { const k = dim + '\u0001' + val; return renameMap[k] != null ? renameMap[k] : val; }
@@ -1920,11 +1942,16 @@ async function savePDF(gd, name) {
     });
   }
   function updateSigHelp() {
-    const t = $('qpSigTest').value; let msg;
-    if (t === 'ttest') msg = 'Welch\u2019s unpaired two-sample t-test (unequal variance) between the two bars in each cluster. ';
-    else if (t === 'anova') msg = 'One-way ANOVA testing for any overall difference among the bars in each cluster. ';
+    const t = $('qpSigTest').value, ref = $('qpSigRef').value, sc = $('qpSigStars').value;
+    let msg;
+    if (t === 'student') msg = 'Student\u2019s unpaired two-tailed t-test, pooling the two variances. This is the test wet-lab papers usually mean by \u201cunpaired t-test\u201d, and the default of GraphPad Prism\u2019s unpaired t test. ';
+    else if (t === 'ttest') msg = 'Welch\u2019s unpaired two-tailed t-test, which does not assume the two groups have the same variance. ';
+    else if (t === 'anova') msg = 'One-way ANOVA testing for any overall difference among the bars. With two groups it is the same as Student\u2019s t-test. ';
     else msg = 'Auto: Welch\u2019s t-test when a cluster has two bars, one-way ANOVA when it has three or more. ';
-    msg += 'Significance is computed between the grouped (coloured) bars within each x-cluster. Stars: <b>*</b> p&lt;0.05, <b>**</b> p&lt;0.01, <b>***</b> p&lt;0.001, <b>****</b> p&lt;0.0001; <b>ns</b> = not significant. With only ~3 replicates these are indicative, not definitive.';
+    if (ref === 'span') msg += 'One bracket spans each x-cluster. A cluster of three or more bars gets a single ANOVA p-value, so it says only that the bars differ somewhere. ';
+    else msg += 'Every other bar in the cluster is compared with the ' + (ref === 'first' ? 'first' : 'last') + ' one, which is your control, and each comparison gets its own bracket. These are two-sample t-tests, with no correction for testing several of them, which is how such figures are normally reported. ';
+    msg += 'Stars: <b>*</b> p&lt;0.05, <b>**</b> p&lt;0.01, <b>***</b> p&lt;0.001' + (sc === '3' ? '' : ', <b>****</b> p&lt;0.0001') + '; <b>ns</b> = not significant. ';
+    msg += 'Comparisons run between the grouped (coloured) bars within each x-cluster. With only ~3 replicates these are indicative, not definitive.';
     $('qpSigHelp').innerHTML = msg;
   }
 
@@ -2012,26 +2039,46 @@ async function savePDF(gd, name) {
     if (!(globalTop > 0)) globalTop = 1;
 
     const shapes = [], anns = [];
+    let sigTop = 0;                                                         // highest bracket label, for the Y range
     if (sig && errType !== 'none') {
-      const sigSel = $('qpSigTest').value;
+      const sigSel = $('qpSigTest').value, refMode = $('qpSigRef').value, starScheme = $('qpSigStars').value;
+      const room = sigLabel === 'both' ? 0.105 : sigLabel === 'none' ? 0.055 : 0.078;   // vertical space one bracket needs
       cats.forEach((c, ci) => {
-        const groups = []; for (let s = 0; s < S; s++) { const cs = cell[ci][s]; if (cs && cs.values.length >= 2) groups.push(cs.values); }
-        if (groups.length < 2) return;
-        let use = sigSel; if (use === 'auto') use = groups.length === 2 ? 'ttest' : 'anova';
-        const p = (use === 'ttest' && groups.length === 2) ? ttestP(groups[0], groups[1]) : anovaP(groups);
+        // the bars of this cluster that have enough replicates to test
+        const idx = []; for (let s = 0; s < S; s++) { const cs = cell[ci][s]; if (cs && cs.values.length >= 2) idx.push(s); }
+        if (idx.length < 2) return;
         let cTop = 0; for (let s = 0; s < S; s++) { const cs = cell[ci][s]; if (cs) cTop = Math.max(cTop, cs.mean + cs.err); }
-        const yb = logScale ? cTop * 1.10 : cTop + globalTop * 0.05;          // bracket top
-        const leg = logScale ? yb / 1.035 : yb - globalTop * 0.022;           // short legs drop toward the bars
-        const x0 = bxOf(ci, 0), x1 = bxOf(ci, S - 1), cx = (x0 + x1) / 2, ln = { color: '#444', width: 1 };
-        shapes.push({ type: 'line', xref: 'x', yref: 'y', x0: x0, x1: x1, y0: yb, y1: yb, line: ln });
-        shapes.push({ type: 'line', xref: 'x', yref: 'y', x0: x0, x1: x0, y0: yb, y1: leg, line: ln });
-        shapes.push({ type: 'line', xref: 'x', yref: 'y', x0: x1, x1: x1, y0: yb, y1: leg, line: ln });
-        const yStar = logScale ? yb * 1.008 : yb + globalTop * 0.004;
-        const yP = logScale ? yb * 1.07 : yb + globalTop * 0.062;
-        if (sigLabel === 'both' || sigLabel === 'stars')
-          anns.push({ x: cx, y: yStar, xref: 'x', yref: 'y', text: stars(p), showarrow: false, yanchor: 'bottom', font: { size: Math.max(12, tick), color: '#333', family: "'IBM Plex Sans', sans-serif" } });
-        if (sigLabel === 'both' || sigLabel === 'p')
-          anns.push({ x: cx, y: yP, xref: 'x', yref: 'y', text: pfmt(p), showarrow: false, yanchor: 'bottom', font: { size: Math.max(10, tick - 1), color: '#333', family: "'IBM Plex Sans', sans-serif" } });
+
+        // one spanning comparison, or each bar against the reference (control) bar
+        const comps = [];
+        if (refMode === 'span') {
+          comps.push({ a: 0, b: S - 1, groups: idx.map(s => cell[ci][s].values) });
+        } else {
+          const ref = refMode === 'first' ? idx[0] : idx[idx.length - 1];
+          idx.filter(s => s !== ref)
+             .sort((p1, p2) => Math.abs(p1 - ref) - Math.abs(p2 - ref))
+             .forEach(s => comps.push({ a: Math.min(ref, s), b: Math.max(ref, s), groups: [cell[ci][ref].values, cell[ci][s].values] }));
+        }
+
+        comps.forEach((cmp, k) => {
+          let p;
+          if (cmp.groups.length > 2 || sigSel === 'anova') p = anovaP(cmp.groups);
+          else if (sigSel === 'student') p = studentP(cmp.groups[0], cmp.groups[1]);
+          else p = ttestP(cmp.groups[0], cmp.groups[1]);
+          const yb = logScale ? cTop * Math.pow(1 + room * 1.7, k + 1) : cTop + globalTop * (0.05 + k * room);   // bracket top
+          const leg = logScale ? yb / 1.035 : yb - globalTop * 0.022;        // short legs drop toward the bars
+          const x0 = bxOf(ci, cmp.a), x1 = bxOf(ci, cmp.b), cx = (x0 + x1) / 2, ln = { color: '#444', width: 1 };
+          shapes.push({ type: 'line', xref: 'x', yref: 'y', x0: x0, x1: x1, y0: yb, y1: yb, line: ln });
+          shapes.push({ type: 'line', xref: 'x', yref: 'y', x0: x0, x1: x0, y0: yb, y1: leg, line: ln });
+          shapes.push({ type: 'line', xref: 'x', yref: 'y', x0: x1, x1: x1, y0: yb, y1: leg, line: ln });
+          const yStar = logScale ? yb * 1.008 : yb + globalTop * 0.004;
+          const yP = logScale ? yb * 1.07 : yb + globalTop * 0.062;
+          if (sigLabel === 'both' || sigLabel === 'stars')
+            anns.push({ x: cx, y: yStar, xref: 'x', yref: 'y', text: stars(p, starScheme), showarrow: false, yanchor: 'bottom', font: { size: Math.max(12, tick), color: '#333', family: "'IBM Plex Sans', sans-serif" } });
+          if (sigLabel === 'both' || sigLabel === 'p')
+            anns.push({ x: cx, y: yP, xref: 'x', yref: 'y', text: pfmt(p), showarrow: false, yanchor: 'bottom', font: { size: Math.max(10, tick - 1), color: '#333', family: "'IBM Plex Sans', sans-serif" } });
+          sigTop = Math.max(sigTop, sigLabel === 'both' ? yP : yb);
+        });
       });
     }
 
@@ -2048,8 +2095,8 @@ async function savePDF(gd, name) {
     if (sig && errType !== 'none' && yMaxV === '') {
       const kLin = sigLabel === 'both' ? 1.4 : sigLabel === 'none' ? 1.2 : 1.3;
       const kLog = sigLabel === 'both' ? 1.85 : sigLabel === 'none' ? 1.4 : 1.6;
-      if (logScale) { const lo = (yRange && yRange[0] != null) ? yRange[0] : (isFinite(dMinPos) ? Math.log10(dMinPos * 0.6) : undefined); yRange = [lo, Math.log10(globalTop * kLog)]; }
-      else { const lo = (yRange && yRange[0] != null) ? yRange[0] : 0; yRange = [lo, globalTop * kLin]; }
+      if (logScale) { const lo = (yRange && yRange[0] != null) ? yRange[0] : (isFinite(dMinPos) ? Math.log10(dMinPos * 0.6) : undefined); yRange = [lo, Math.log10(Math.max(globalTop * kLog, sigTop * 1.12))]; }
+      else { const lo = (yRange && yRange[0] != null) ? yRange[0] : 0; yRange = [lo, Math.max(globalTop * kLin, sigTop + globalTop * 0.08)]; }
     }
 
     // x-axis ticks: inner sub-labels under each bar (nested) or one centred label per cluster (basic)
@@ -2096,6 +2143,7 @@ async function savePDF(gd, name) {
   });
   ['qpBarLc','qpErrColor','qpTitle','qpXLab','qpYLab','qpYMin','qpYMax','qpSubLab'].forEach(id => $(id).addEventListener('input', schedule));
   ['qpErr','qpPtColor','qpPts','qpLog','qpLegend','qpGrid','qpSig','qpSigLabel'].forEach(id => $(id).addEventListener('change', schedule));
+  ['qpSigRef','qpSigStars'].forEach(id => $(id).addEventListener('change', () => { updateSigHelp(); schedule(); }));
   function toggleNestedUI() { const on = $('qpNested').checked; $('qpSubLabField').style.display = on ? '' : 'none'; $('qpNestedHint').style.display = on ? '' : 'none'; }
   $('qpNested').addEventListener('change', () => { toggleNestedUI(); buildColorUI(); schedule(); });
   $('qpSigTest').addEventListener('change', () => { updateSigHelp(); schedule(); });

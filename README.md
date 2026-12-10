@@ -72,8 +72,17 @@ other replicate measurements.
 - **Layout:** put genes, strains or treatments on the x-axis, and group the bars by any of the other two.
   Strains, genes and treatments can be filtered and renamed.
 - **Error bars:** standard deviation, standard error, 95% confidence interval, or none.
-- **Significance:** brackets with p-values and stars, from Welch's t-test (two bars) or one-way ANOVA (three
-  or more). With three replicates these are indicative only.
+- **Significance:** brackets with p-values and stars. Pick the test and what gets compared:
+
+  | setting | choices |
+  |---|---|
+  | Test | Student's t-test (equal variance, the usual "unpaired t-test" of a wet-lab paper and the default of Prism's unpaired t test), Welch's t-test (unequal variance), one-way ANOVA, or auto |
+  | Comparisons | one bracket over each cluster, or every bar against the first or the last one, which is your control, each with its own bracket |
+  | Star thresholds | `***` p<0.001 as most papers write it, or `****` p<0.0001 as Prism does |
+
+  Comparing each bar with a control applies a two-sample t-test per bracket with no multiple-comparison
+  correction, which is how such figures are normally reported. With three replicates these are
+  indicative only.
 - **Export:** PNG, SVG or PDF.
 
 ## Test data
